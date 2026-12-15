@@ -30534,3 +30534,101 @@ async function _fdRunContLaneReminders(){
 // Weekly reminders now go out from the server (.github/workflows/cont-lane-reminders.yml), not the browser.
 
 </script>
+
+<style id="fd-rail-css">
+/* ── Wayz-style collapsible side menu (desktop) ───────────────── */
+@media (min-width:769px){
+  .fd-railwrap{position:relative;width:60px;flex-shrink:0;z-index:60;transition:width .18s ease}
+  .fd-railwrap.fd-pin{width:248px}
+  .fd-railwrap>.sidebar{position:absolute!important;top:0;bottom:0;left:0;width:60px!important;overflow:hidden;
+    background:linear-gradient(180deg,#0c2246,#0a1a37)!important;transition:width .18s ease,box-shadow .18s ease;z-index:60}
+  body.dark .fd-railwrap>.sidebar{background:linear-gradient(180deg,#0a1830,#060d1c)!important}
+  .fd-railwrap:hover>.sidebar,.fd-railwrap.fd-pin>.sidebar{width:248px!important}
+  .fd-railwrap:hover:not(.fd-pin)>.sidebar{box-shadow:10px 0 34px -12px rgba(2,8,23,.55)}
+  .fd-railwrap>.sidebar .nav{overflow-x:hidden}
+  .fd-railwrap>.sidebar *{white-space:nowrap}
+  /* collapsed: icons only */
+  .fd-railwrap:not(:hover):not(.fd-pin) .nav-section-label,
+  .fd-railwrap:not(:hover):not(.fd-pin) .acc-sub,
+  .fd-railwrap:not(:hover):not(.fd-pin) .acc-icon,
+  .fd-railwrap:not(:hover):not(.fd-pin) #sb-search,
+  .fd-railwrap:not(:hover):not(.fd-pin) #sf-panel,
+  .fd-railwrap:not(:hover):not(.fd-pin) .fd-pinbtn{display:none!important}
+  .fd-railwrap:not(:hover):not(.fd-pin) .acc-sep{margin:6px 12px}
+  .fd-railwrap:not(:hover):not(.fd-pin) .acc-btn{justify-content:flex-start!important;padding-left:12px!important;overflow:hidden;clip-path:inset(0 10px 0 0)}
+  .fd-railwrap:not(:hover):not(.fd-pin) .sidebar-foot{clip-path:inset(0 0 0 0)}
+  .fd-railwrap:not(:hover):not(.fd-pin) .brand img{max-width:36px;object-fit:cover;object-position:left}
+  .fd-railwrap .acc-btn{padding:10px 18px!important;color:#b4c2db!important;border-radius:10px;margin:1px 6px;width:calc(100% - 12px)!important}
+  .fd-railwrap .acc-btn:hover{color:#fff!important;background:rgba(255,255,255,.06)!important}
+  .fd-railwrap .acc-btn.open,.fd-railwrap .acc-btn.fd-on{color:#fff!important;background:rgba(56,189,248,.14)!important;box-shadow:inset 0 0 0 1px rgba(56,189,248,.25);border-left:none!important}
+  .fd-railwrap .acc-sub{background:transparent!important}
+  .fd-railwrap .sub-link{color:#aebbd4;padding:6px 12px 6px 46px;font-size:12.5px}
+  .fd-railwrap .sub-link:hover{color:#fff;background:transparent}
+  .fd-railwrap .sub-link.active{color:#fff;font-weight:600;background:transparent;border-left:none;padding-left:46px}
+  .fd-railwrap .sub-link.active::before{content:"";height:5px;width:5px;border-radius:9px;background:#38bdf8;margin-left:-11px;margin-right:2px;flex-shrink:0}
+  .fd-railwrap .acc-sep{background:rgba(120,160,220,.14)}
+  .fd-railwrap .brand{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom-color:rgba(120,160,220,.14)!important}
+}
+.fd-pinbtn{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);color:#b4c2db;border-radius:8px;width:28px;height:28px;cursor:pointer;font-size:13px;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.fd-pinbtn:hover{color:#fff;background:rgba(255,255,255,.14)}
+.fd-railwrap.fd-pin .fd-pinbtn{background:rgba(56,189,248,.18);color:#fff;border-color:rgba(56,189,248,.35)}
+/* collapsible section headers */
+.nav-section-label.fd-sec{cursor:pointer;user-select:none;display:flex!important;align-items:center;justify-content:space-between;color:#7f92b4!important}
+.nav-section-label.fd-sec:hover{color:#c7d3e8!important}
+.nav-section-label.fd-sec::after{content:"▾";font-size:10px;margin-right:4px;transition:transform .15s}
+.nav-section-label.fd-sec.fd-folded::after{transform:rotate(-90deg)}
+.fd-group.fd-folded{display:none}
+/* page surface like Wayz */
+@media (min-width:769px){
+  body:not(.dark) .main{background:#eef2f8}
+  body:not(.dark) .topbar{background:#fff!important;border-bottom:1px solid #e4e9f2!important;box-shadow:0 1px 0 #e4e9f2}
+}
+</style>
+<script id="fd-rail-js">
+(function(){
+  function setup(){
+    var LS={get:function(k){try{return localStorage.getItem(k);}catch(e){return null;}},set:function(k,v){try{localStorage.setItem(k,v);}catch(e){}}};
+    var side=document.querySelector('#app .sidebar'); if(!side) return;
+    var wrap=side.parentNode;
+    if(!wrap.classList.contains('fd-railwrap')){
+      // wrap the sidebar so it can float over the page when it opens on hover
+      wrap=document.createElement('div'); wrap.className='fd-railwrap';
+      side.parentNode.insertBefore(wrap,side); wrap.appendChild(side);
+      if(LS.get('fd_rail_pin')==='1') wrap.classList.add('fd-pin');
+    }
+    var brand=side.querySelector('.brand');
+    if(brand&&!brand.querySelector('.fd-pinbtn')){
+      var b=document.createElement('button'); b.type='button'; b.className='fd-pinbtn'; b.title='Keep the menu open';
+      b.textContent='⇔';
+      b.onclick=function(e){ e.stopPropagation(); var on=wrap.classList.toggle('fd-pin'); LS.set('fd_rail_pin',on?'1':'0'); b.title=on?'Collapse the menu':'Keep the menu open'; };
+      brand.appendChild(b);
+    }
+    // every section header folds its group
+    var nav=document.getElementById('main-nav'); if(!nav) return;
+    var folded={}; try{ folded=JSON.parse(LS.get('fd_nav_folded')||'{}'); }catch(e){}
+    nav.querySelectorAll('.nav-section-label').forEach(function(lbl){
+      var key=(lbl.textContent||'').trim(); if(!key||lbl.classList.contains('fd-sec')) return;
+      var grp=document.createElement('div'); grp.className='fd-group';
+      var n=lbl.nextSibling;
+      while(n && !(n.nodeType===1 && (n.classList.contains('nav-section-label') || n.id==='admin-nav-section'))){
+        var nx=n.nextSibling;
+        // a separator right before the next header stays outside the group
+        if(n.nodeType===1 && n.classList.contains('acc-sep')){
+          var k=nx; while(k && k.nodeType!==1) k=k.nextSibling;
+          if(!k || k.classList.contains('nav-section-label') || k.id==='admin-nav-section') break;
+        }
+        grp.appendChild(n); n=nx;
+      }
+      lbl.parentNode.insertBefore(grp,lbl.nextSibling);
+      lbl.classList.add('fd-sec'); lbl.title='Show or hide';
+      if(folded[key]){ lbl.classList.add('fd-folded'); grp.classList.add('fd-folded'); }
+      lbl.addEventListener('click',function(){
+        var f=grp.classList.toggle('fd-folded'); lbl.classList.toggle('fd-folded',f);
+        folded[key]=f; LS.set('fd_nav_folded',JSON.stringify(folded));
+      });
+    });
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',setup); else setup();
+  setTimeout(setup,1500);
+})();
+</script>
