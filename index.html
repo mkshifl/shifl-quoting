@@ -30531,6 +30531,6 @@ async function _fdRunContLaneReminders(){
     try{ localStorage.setItem('shifl_quotes_cache',JSON.stringify(S.quotes)); }catch(e){}
   }finally{ _fdClRunning=false; }
 }
-setTimeout(()=>{ _fdRunContLaneReminders(); setInterval(_fdRunContLaneReminders,30*60*1000); },60*1000);
+// Weekly reminders now go out from the server (.github/workflows/cont-lane-reminders.yml), not the browser.
 
 </script>
