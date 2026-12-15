@@ -3185,6 +3185,7 @@ function renderFqBuilder(){
 
       ${lclRateSection}
 
+      <div class="card" id="fd-fq-lh">${typeof _fdFqLaneHistory==='function'?_fdFqLaneHistory():''}</div>
       <!-- Carriers + pricing -->
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
@@ -30696,4 +30697,53 @@ function renderTMSMargin(tabBar){
   }).join('');
   $('page').innerHTML=tabBar+head+fb+body;
 }
+</script>
+<script id="fd-lane-js">
+/* Lane rate history (2026-12-15): past customer rates and carrier costs on the lane being quoted. */
+function _fdLhRow(q,type){
+  var BK=['Booked','Out for Pickup','At Port','Dispatched','In Transit','Out for Delivery','Delivered','Invoiced','Paid'];
+  var rev,cost; if(BK.indexOf(q.status)>-1){ try{ var p=getShipmentProfit(q,type); rev=+p.revenue||0; cost=+p.cost||0; }catch(e){} }
+  if(rev==null){ if(type==='drayage'){ rev=+(q.customerRates&&q.customerRates.total)||0; cost=+(q.carrierRates&&q.carrierRates.total)||0; } else { rev=+q.customerRate||0; cost=+q.carrierRate||0; } }
+  return {q:q,rev:rev,cost:cost,m:rev-cost,pct:rev>0?(rev-cost)/rev:0,won:BK.indexOf(q.status)>-1};
+}
+function _fdLaneHtml(rows,title,key,extra){
+  if(!rows.length) return '<div style="font-size:12px;color:var(--gray-400);padding:2px 0">No past quotes or loads on '+escH(title)+'. This would be a new lane.</div>';
+  var floor=typeof window.SHIFL_MARGIN_FLOOR==='number'?window.SHIFL_MARGIN_FLOOR:0.08;
+  var won=rows.filter(function(r){return r.won;}), base=won.length?won:rows;
+  var avg=function(f){var a=base.filter(function(r){return r[f]>0;});return a.length?a.reduce(function(s,r){return s+r[f];},0)/a.length:0;};
+  var aR=avg('rev'),aC=avg('cost'),aP=aR>0?(aR-aC)/aR:0;
+  var col=function(m,p){return m<0?'#dc2626':(p<floor?'#d97706':'#16a34a');};
+  var all=S._fdLhAll===key, show=all?rows:rows.slice(0,6);
+  var chip=function(l,v,c){return '<div style="background:var(--white);border:1px solid #e4e9f2;border-radius:9px;padding:7px 10px"><div style="font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--gray-500)">'+l+'</div><div style="font-size:14px;font-weight:800;color:'+(c||'var(--navy)')+'">'+v+'</div></div>';};
+  var sc={Booked:'#16a34a',Delivered:'#16a34a',Invoiced:'#16a34a',Paid:'#16a34a',Lost:'#94a3b8',Quoted:'#d97706',Expired:'#cbd5e1'};
+  return '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px"><span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--gray-500)">Lane rate history · '+escH(title)+'</span><span style="font-size:11px;color:var(--gray-500)">'+rows.length+' past · '+won.length+' booked</span></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px">'+chip((won.length?'Avg booked':'Avg quoted')+' rate',fmtD(aR),'var(--steel)')+chip('Avg carrier cost',fmtD(aC))+chip('Avg margin',fmtD(aR-aC)+' · '+(aP*100).toFixed(1)+'%',col(aR-aC,aP))+'</div>'+
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-500);text-align:left"><th style="padding:4px 0">Date</th><th>Customer</th><th>Carrier</th>'+(extra?'<th>'+extra[0]+'</th>':'')+'<th style="text-align:right">Rate</th><th style="text-align:right">Cost</th><th style="text-align:right">Margin</th><th style="text-align:right">Status</th></tr>'+
+    show.map(function(r){var q=r.q;return '<tr style="border-top:1px solid #eef2f8"><td style="padding:5px 0;color:var(--gray-500);white-space:nowrap">'+escH(q.date||'—')+'</td><td>'+escH(q.customer||'—')+'</td><td style="color:var(--gray-600)">'+escH(q.carrier||'—')+'</td>'+(extra?'<td style="color:var(--gray-500)">'+escH(extra[1](q))+'</td>':'')+
+      '<td style="text-align:right;font-weight:600;color:var(--steel)">'+fmtD(r.rev)+'</td><td style="text-align:right">'+fmtD(r.cost)+'</td><td style="text-align:right;font-weight:700;color:'+col(r.m,r.pct)+'">'+fmtD(r.m)+' <span style="font-weight:500;font-size:11px">'+(r.pct*100).toFixed(0)+'%</span></td><td style="text-align:right;font-size:11px;font-weight:600;color:'+(sc[q.status]||'#16a34a')+'">'+escH(q.status||'')+'</td></tr>';}).join('')+'</table></div>'+
+    (rows.length>6?'<button class="btn sm" style="margin-top:6px" onclick="S._fdLhAll=S._fdLhAll===\''+key+'\'?null:\''+key+'\';_fdLhRefresh()">'+(all?'Show fewer':'Show all '+rows.length)+'</button>':'');
+}
+buildLaneHistoryEnhanced=function(){return '';};
+buildLaneHistory=function(zip,ld){
+  if(!zip) return '';
+  var port=(S.qi&&S.qi.port)||'';
+  var rows=(S.quotes||[]).filter(function(q){return String(q.zip||'').trim()===String(zip).trim()&&q.status!=='Draft';})
+    .sort(function(a,b){return (b.date||'').localeCompare(a.date||'');}).map(function(q){return _fdLhRow(q,'drayage');});
+  if(port){ var same=rows.filter(function(r){return r.q.port===port;}); if(same.length) rows=same.concat(rows.filter(function(r){return r.q.port!==port;})); }
+  return _fdLaneHtml(rows,'ZIP '+zip,'d'+zip,['Port · move',function(q){return (q.port||'—')+' · '+(q.ld||'');}]);
+};
+function _fdFqLaneHistory(){
+  var f=S.fq||{}; if(!f.pickupZip||!f.deliveryZip) return '<div style="font-size:12px;color:var(--gray-400)">Enter pickup and delivery ZIPs to see past rates on this lane.</div>';
+  var rows=(window._fqHistory||[]).filter(function(q){return String(q.pickupZip||'').trim()===String(f.pickupZip).trim()&&String(q.deliveryZip||'').trim()===String(f.deliveryZip).trim()&&q.status!=='Draft';})
+    .sort(function(a,b){return (b.date||'').localeCompare(a.date||'');}).map(function(q){return _fdLhRow(q,'freight');});
+  return _fdLaneHtml(rows,f.pickupZip+' → '+f.deliveryZip,'f'+f.pickupZip+f.deliveryZip,['Mode',function(q){return (q.fqMode||'')+(q.fqEquip&&q.fqEquip!==q.fqMode?' '+q.fqEquip:'');}]);
+}
+function _fdLhRefresh(){
+  var d=document.getElementById('lane-history-body'); if(d&&S.qi) d.innerHTML=buildLaneHistory(S.qi.zip,S.qi.ld);
+  var e=document.getElementById('fd-fq-lh'); if(e) e.innerHTML=_fdFqLaneHistory();
+}
+(function(){
+  if(window._fdLaneOn) return; window._fdLaneOn=true;
+  var _ff=fqField; fqField=function(k,v){ _ff(k,v); if(k==='pickupZip'||k==='deliveryZip'){ clearTimeout(window._fdLhT); window._fdLhT=setTimeout(_fdLhRefresh,250); } };
+})();
 </script>
