@@ -16458,6 +16458,7 @@ function renderTMS(){
     {id:'dispatch',icon:'ti-layout-kanban',label:'Dispatch'},
     {id:'loads',icon:'ti-list',label:'Loads'},
     {id:'invoicing',icon:'ti-receipt',label:'Invoicing'},
+    {id:'margin',icon:'ti-coin',label:'Margin'},
     {id:'bol',icon:'ti-file-text',label:'BOL'},
     {id:'insights',icon:'ti-chart-dots',label:'Insights'},
     {id:'reports',icon:'ti-report-analytics',label:'Reports'},
@@ -16515,6 +16516,7 @@ function renderTMS(){
   else if(sub==='loads')      renderTMSLoads(tabBar,kpis,loads);
   else if(sub==='bol')        renderTMSBolDocs(tabBar,loads);
   else if(sub==='invoicing')  renderTMSInvoicing(tabBar,loads);
+  else if(sub==='margin')     renderTMSMargin(tabBar);
   else if(sub==='scorecard')  renderTMSScorecard(tabBar,loads);
   else if(sub==='calendar')   renderTMSCalendar(tabBar);
   else if(sub==='map')        renderTMSMap(tabBar);
@@ -30633,4 +30635,65 @@ async function _fdRunContLaneReminders(){
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',setup); else setup();
   setTimeout(setup,1500);
 })();
+</script>
+<script id="fd-margin-js">
+/* Margin per load (2026-12-15). Drayage profit counts only the accessorials that applied. */
+(function(){
+  if(window._fdMarginOn) return; window._fdMarginOn=true;
+  var _gsp=getShipmentProfit;
+  getShipmentProfit=function(q,type){
+    var p=_gsp(q,type);
+    try{
+      if(type==='drayage'&&q&&q.appliedAcc&&p&&p.isActual!==true){
+        var cu=q.customerRates||{},cr=q.carrierRates||{},a=q.appliedAcc;
+        var bR=+cu.base>0?+cu.base:(+cu.total||0), bC=+cr.base>0?+cr.base:(+cr.total||0);
+        var rev=p.isActual==='partial'?p.revenue:bR+_fdAppliedTotal(q), cost=bC+(+a.cost||0), pr=rev-cost;
+        p={profit:pr,revenue:rev,cost:cost,margin:rev>0?pr/rev:0,isActual:p.isActual};
+      }
+    }catch(e){}
+    return p;
+  };
+})();
+function _fdWeekStart(d){ var t=new Date((d||'').slice(0,10)+'T12:00:00'); if(isNaN(t)) return ''; var w=(t.getDay()+6)%7; t.setDate(t.getDate()-w); return t.toISOString().slice(0,10); }
+function _fdMarginLoads(){
+  var ST=['Booked','Out for Pickup','At Port','Dispatched','In Transit','Out for Delivery','Delivered','Invoiced','Paid'];
+  var out=[];
+  (S.quotes||[]).filter(function(q){return ST.indexOf(q.status)>-1;}).forEach(function(q){ out.push({q:q,type:'drayage',mode:'Drayage',lane:(q.port||'Port')+' → '+(q.zip||q.deliveryZip||'—')}); });
+  try{ getTMSLoads().forEach(function(l){ out.push({q:l,type:l._tmsType==='air'?'transload':'freight',mode:l.fqMode||'Freight',lane:(l.pickupZip||'—')+' → '+(l.deliveryZip||'—')}); }); }catch(e){}
+  out.forEach(function(r){ var p; try{ p=r.type==='transload'?{revenue:+r.q.customerRate||0,cost:+r.q.carrierRate||0,isActual:false}:getShipmentProfit(r.q,r.type); }catch(e){ p={revenue:0,cost:0,isActual:false}; }
+    r.rev=+p.revenue||0; r.cost=+p.cost||0; r.m=r.rev-r.cost; r.pct=r.rev>0?r.m/r.rev:0; r.src=p.isActual===true?'Actual':(p.isActual==='partial'?'Partial':'Est.'); r.wk=_fdWeekStart(r.q.date); });
+  return out.sort(function(a,b){return (b.q.date||'').localeCompare(a.q.date||'');});
+}
+function renderTMSMargin(tabBar){
+  var rows=_fdMarginLoads(), floor=typeof window.SHIFL_MARGIN_FLOOR==='number'?window.SHIFL_MARGIN_FLOOR:0.08;
+  var f=S.fdMarginMode||'all'; if(f!=='all') rows=rows.filter(function(r){return f==='drayage'?r.type==='drayage':r.type!=='drayage';});
+  var wks={},order=[]; rows.forEach(function(r){ var k=r.wk||'No date'; if(!wks[k]){wks[k]=[];order.push(k);} wks[k].push(r); });
+  var sum=function(a){var o={n:a.length,rev:0,cost:0,m:0};a.forEach(function(r){o.rev+=r.rev;o.cost+=r.cost;o.m+=r.m;});o.pct=o.rev>0?o.m/o.rev:0;return o;};
+  var col=function(m,p){return m<0?'#dc2626':(p<floor?'#d97706':'#16a34a');};
+  var pc=function(p){return (p*100).toFixed(1)+'%';};
+  var thisWk=_fdWeekStart(localDateStr()), lastWk=_fdWeekStart(new Date(Date.now()-7*864e5).toISOString().slice(0,10));
+  var tw=sum(wks[thisWk]||[]), lw=sum(wks[lastWk]||[]);
+  var four=sum(rows.filter(function(r){return r.wk&&r.wk>=_fdWeekStart(new Date(Date.now()-27*864e5).toISOString().slice(0,10));}));
+  var kpi=function(l,v,s,c){return '<div class="kpi"><div class="kpi-lbl">'+l+'</div><div class="kpi-val" style="color:'+(c||'var(--navy)')+'">'+v+'</div><div style="font-size:11px;color:var(--gray-500);margin-top:2px">'+s+'</div></div>';};
+  var head='<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px">'+
+    kpi('Margin this week',fmtD(tw.m),tw.n+' loads · '+pc(tw.pct),col(tw.m,tw.pct))+
+    kpi('Margin last week',fmtD(lw.m),lw.n+' loads · '+pc(lw.pct),col(lw.m,lw.pct))+
+    kpi('Last 4 weeks',fmtD(four.m),four.n+' loads · '+pc(four.pct),col(four.m,four.pct))+'</div>';
+  var fb='<div style="display:flex;gap:6px;margin-bottom:12px;align-items:center">'+[['all','All'],['drayage','Drayage'],['freight','Freight & air']].map(function(x){return '<button class="btn sm'+(f===x[0]?' blue':'')+'" onclick="S.fdMarginMode=\''+x[0]+'\';renderTMS()">'+x[1]+'</button>';}).join('')+
+    '<span style="margin-left:auto;font-size:11px;color:var(--gray-500)">Actual = both invoices in · Partial = customer invoice only · Est. = from rates and applied accessorials</span></div>';
+  if(!rows.length){ $('page').innerHTML=tabBar+head+fb+'<div class="empty"><div class="empty-ico">💰</div><p>No booked loads yet</p></div>'; return; }
+  var open=S.fdMarginOpen||{}; if(!S.fdMarginOpen){ open[order[0]]=true; S.fdMarginOpen=open; }
+  var th='<tr style="font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--gray-500);text-align:left"><th style="padding:6px 8px">Date</th><th>Customer</th><th>Mode · lane</th><th>Carrier</th><th>Status</th><th style="text-align:right">Customer rate</th><th style="text-align:right">Carrier cost</th><th style="text-align:right">Margin</th><th style="text-align:right">%</th><th style="text-align:center">Basis</th></tr>';
+  var body=order.map(function(k){ var s=sum(wks[k]), isO=!!open[k];
+    var hdr='<div onclick="S.fdMarginOpen[\''+k+'\']=!S.fdMarginOpen[\''+k+'\'];renderTMS()" style="display:flex;align-items:center;gap:12px;padding:11px 14px;cursor:pointer;background:var(--white);border:1px solid #e4e9f2;border-radius:10px;margin-bottom:6px">'+
+      '<span style="font-size:10px;color:var(--gray-400);transform:rotate('+(isO?0:-90)+'deg)">▾</span><b style="color:var(--navy);font-size:13px">'+(k==='No date'?k:'Week of '+fmtDate(k))+'</b><span style="font-size:12px;color:var(--gray-500)">'+s.n+' load'+(s.n===1?'':'s')+'</span>'+
+      '<span style="margin-left:auto;font-size:12px;color:var(--gray-500)">Rate '+fmtD(s.rev)+' · Cost '+fmtD(s.cost)+'</span><b style="font-size:14px;color:'+col(s.m,s.pct)+'">'+fmtD(s.m)+' ('+pc(s.pct)+')</b></div>';
+    if(!isO) return hdr;
+    return hdr+'<div class="card" style="padding:4px 6px;margin:-2px 0 10px;overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px">'+th+wks[k].map(function(r){ var q=r.q;
+      return '<tr style="border-top:1px solid #eef2f8"><td style="padding:7px 8px;white-space:nowrap">'+escH(q.date?fmtDate(q.date):'—')+'</td><td>'+escH(q.customer||'—')+'</td><td>'+escH(r.mode)+' · '+escH(r.lane)+'</td><td>'+escH(q.carrier||'—')+'</td><td>'+escH(q.status||'')+'</td>'+
+        '<td style="text-align:right">'+fmtD(r.rev)+'</td><td style="text-align:right">'+fmtD(r.cost)+'</td><td style="text-align:right;font-weight:700;color:'+col(r.m,r.pct)+'">'+fmtD(r.m)+'</td><td style="text-align:right;color:'+col(r.m,r.pct)+'">'+pc(r.pct)+'</td>'+
+        '<td style="text-align:center"><span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:99px;background:'+(r.src==='Actual'?'#dcfce7;color:#166534':r.src==='Partial'?'#e0f2fe;color:#075985':'#f1f5f9;color:#475569')+'">'+r.src+'</span></td></tr>'; }).join('')+'</table></div>';
+  }).join('');
+  $('page').innerHTML=tabBar+head+fb+body;
+}
 </script>
