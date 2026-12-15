@@ -13,7 +13,7 @@ const FROM = 'Shifl Logistics <onboarding@resend.dev>';
 const WEEK = 7 * 864e5;
 
 if (!SB_URL || !SB_KEY || !RESEND) {
-  console.log('Missing SUPABASE_KEY or RESEND_API_KEY secret. Nothing sent.');
+  console.log('Missing secret(s): ' + [!SB_KEY && 'SUPABASE_KEY', !RESEND && 'RESEND_API_KEY', !SB_URL && 'SUPABASE_URL'].filter(Boolean).join(', ') + '. Nothing sent.');
   process.exit(0);
 }
 
