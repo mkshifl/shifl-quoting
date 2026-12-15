@@ -11974,13 +11974,13 @@ function openInvoiceBuilder(type, id){
   const DUAL=['genset','triaxle','bobtail'];
 
   const _forceQuoted=window._invForceQuoted; window._invForceQuoted=false;
-  const saved=_forceQuoted?{}:(existing.accessorials||{});
+  const saved=_forceQuoted?{}:(existing.accessorials||(type==='drayage'?_fdAppliedForBuilder(q):null)||{});
 
   const rows=ACC.map(a=>{
     const quotedCarrier=type==='drayage'?(q.carrierRates?.[a.key]||0):0;
     const quotedAmt=type==='drayage'?qRates[a.key]||0:0;
     const sv=saved[a.key]||{};
-    const isChecked=sv.enabled!==undefined?sv.enabled:quotedAmt>0;
+    const isChecked=sv.enabled!==undefined?sv.enabled:(type==='drayage'?false:quotedAmt>0);
     const isHourly=HOURLY.includes(a.key);
     const isDaily=DAILY.includes(a.key);
     const isDual=DUAL.includes(a.key);
@@ -12059,10 +12059,10 @@ function openInvoiceBuilder(type, id){
       <div class="field"><label>Due date</label><input type="date" id="inv-due" value="${existing.invDue||due30}"></div>
     </div>
 
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:var(--radius);padding:9px 12px;margin-bottom:14px">
+    ${type==='drayage'?_fdBuilderBanner(q):`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:var(--radius);padding:9px 12px;margin-bottom:14px">
       <div style="font-size:12px;color:#1e40af;display:flex;align-items:center;gap:7px"><span>✓</span><span>Charges auto-filled from the booked quote — review, adjust if needed, then send.</span></div>
       <button type="button" onclick="window._invForceQuoted=true;openInvoiceBuilder('${type}','${id}')" style="flex-shrink:0;font-size:11px;font-weight:700;color:#1d4ed8;background:#fff;border:1px solid #bfdbfe;border-radius:6px;padding:5px 10px;cursor:pointer;white-space:nowrap">↻ Reset to quoted rates</button>
-    </div>
+    </div>`}
     <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-400);margin-bottom:8px">Base charges (from quote)</div>
     ${baseCharges.map(c=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--gray-100);opacity:.75">
       <span style="font-size:13px;font-weight:500;color:var(--navy)">${c.label} <span style="font-size:10px;background:var(--gray-100);padding:1px 7px;border-radius:99px;color:var(--gray-500)">locked</span></span>
@@ -12074,7 +12074,7 @@ function openInvoiceBuilder(type, id){
     ${rows}
 
     <div id="custom-charges-container">
-      ${(existing.customCharges||[{desc:'',amount:0,enabled:false}]).map((cc,ci)=>`
+      ${(existing.customCharges||(type==='drayage'?_fdAppliedCustom(q):null)||[{desc:'',amount:0,enabled:false}]).map((cc,ci)=>`
       <div style="padding:10px 0;border-bottom:1px solid var(--gray-100)" id="custom-row-${ci}">
         <div style="display:flex;align-items:center;gap:10px">
           <input type="checkbox" id="acc-chk-custom-${ci}" ${cc.enabled?'checked':''} onchange="toggleCustomCharge(${ci},this.checked)" style="flex-shrink:0">
@@ -12098,6 +12098,7 @@ function openInvoiceBuilder(type, id){
       </div>
     </div>
 
+    ${type==='drayage'?_fdContLaneRowHtml(q):''}
     <div class="field" style="margin-top:14px"><label>Notes</label><input type="text" id="inv-notes" value="${existing.notes||''}" placeholder="Net 30, factoring info, etc."></div>
     ${buildAttachmentSection('${id}','customer','${type}')}
 
@@ -12113,7 +12114,7 @@ function openInvoiceBuilder(type, id){
     window._invBaseTotal=baseTotal;
     window._invType=type;
     window._invId=id;
-    window._invQuotedTotal=baseTotal+['chassis','prepull','det_port','det_cust','storage','ovw43','ovw48','toll','bobtail','genset','triaxle'].reduce((s,k)=>s+(qRates[k]||0),0);
+    window._invQuotedTotal=(type==='drayage'&&q.appliedAcc)?baseTotal+_fdAppliedTotal(q):baseTotal+['chassis','prepull','det_port','det_cust','storage','ovw43','ovw48','toll','bobtail','genset','triaxle'].reduce((s,k)=>s+(qRates[k]||0),0);
     calcInvTotal();
     HOURLY.forEach(k=>{ if(document.getElementById('acc-chk-'+k)?.checked) calcAccHourly(k); });
     DAILY.forEach(k=>{ if(document.getElementById('acc-chk-'+k)?.checked) calcAccDaily(k); });
@@ -30216,4 +30217,320 @@ function renderTMSDispatch(tabBar,kpis,loads){
     box.innerHTML='<div style="font-size:12px;color:'+INK3+';margin-bottom:10px">Rates to <b style="color:'+INK+'">'+_esc(q)+'</b> — '+hits.length+' across '+Object.keys(byMode).length+' mode'+(Object.keys(byMode).length>1?'s':'')+'</div>'+html;
   }
 })();
+</script>
+<script>
+// ════════════════════════════════════════════════════════════════════
+// APPLIED ACCESSORIALS + CONTINUOUS LANE (drayage)
+// A drayage load can't be marked Delivered or invoiced until the team
+// enters the accessorials that actually applied. The invoice then
+// carries only those. A load can be flagged as a continuous lane, and
+// the person who flagged it gets a weekly email to check for new invoices.
+// Stored inside quotes.flat_rates (_applied, _contLane) — no new columns.
+// ════════════════════════════════════════════════════════════════════
+const _FD_ACC=[
+  {key:'prepull',label:'Pre-pull',kind:'flat'},
+  {key:'chassis',label:'Chassis',kind:'daily',unit:'days'},
+  {key:'storage',label:'Storage',kind:'daily',unit:'days'},
+  {key:'det_port',label:'Detention at port',kind:'hourly',unit:'hours'},
+  {key:'det_cust',label:'Detention at customer',kind:'hourly',unit:'hours'},
+  {key:'ovw43',label:'Overweight (43k lb)',kind:'flat'},
+  {key:'ovw48',label:'Overweight (48k lb)',kind:'flat'},
+  {key:'toll',label:'Toll',kind:'flat'},
+  {key:'bobtail',label:'Bobtail',kind:'flat'},
+  {key:'genset',label:'Genset',kind:'flat'},
+  {key:'triaxle',label:'Triaxle',kind:'flat'},
+];
+const _FD_WEEK=7*864e5;
+
+// ── persist inside flat_rates jsonb ──────────────────────────────
+(function(){
+  const _o2q=dbToQuote, _q2o=quoteToDb;
+  dbToQuote=function(r){
+    const q=_o2q(r); const fr=(r&&r.flat_rates)||{};
+    q.appliedAcc=fr._applied||null; q.contLane=fr._contLane||null;
+    if(q.flatRates){ delete q.flatRates._applied; delete q.flatRates._contLane; }
+    return q;
+  };
+  quoteToDb=function(q){
+    const row=_q2o(q); row.flat_rates={...(row.flat_rates||{})};
+    if(q.appliedAcc) row.flat_rates._applied=q.appliedAcc;
+    if(q.contLane) row.flat_rates._contLane=q.contLane;
+    return row;
+  };
+})();
+
+function _fdQ(id){ return (S.quotes||[]).find(x=>x.id===id); }
+function _fdNeedsAcc(id){ const q=_fdQ(id); return !!q && !(q.appliedAcc&&q.appliedAcc.confirmedAt); }
+function _fdE(v){ return escH(v==null?'':v); }
+function _fdUser(){ return (typeof _currentUser!=='undefined'&&_currentUser)||{}; }
+
+function _fdAppliedTotal(q){
+  const a=q&&q.appliedAcc; if(!a) return 0;
+  let t=0; Object.values(a.items||{}).forEach(v=>{ if(v&&v.enabled) t+=+v.amount||0; });
+  (a.custom||[]).forEach(c=>{ t+=+c.amount||0; });
+  return t;
+}
+// Shape that openInvoiceBuilder reads as "saved" accessorials
+function _fdAppliedForBuilder(q){
+  const a=q&&q.appliedAcc; if(!a) return null;
+  const out={}; _FD_ACC.forEach(x=>{ const v=(a.items||{})[x.key]; out[x.key]=v&&v.enabled?{...v}:{enabled:false}; });
+  return out;
+}
+function _fdAppliedCustom(q){
+  const a=q&&q.appliedAcc; if(!a||!(a.custom||[]).length) return null;
+  const l=a.custom.filter(c=>+c.amount>0); return l.length?l.map(c=>({desc:c.desc,amount:c.amount,enabled:true})):null;
+}
+
+function _fdBuilderBanner(q){
+  const a=q.appliedAcc||{};
+  const who=a.by?` by ${_fdE(a.by)}`:'';
+  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:var(--radius);padding:9px 12px;margin-bottom:14px">
+    <div style="font-size:12px;color:#065f46">✓ Only the accessorials that applied on this load are filled in${a.none?' (none applied)':''}, entered${who}. Quoted charges that didn't happen stay off.${a.cost!=null&&!a.none?` Accessorials: ${fmtD(a.total||0)} billed, ${fmtD(a.cost)} cost, ${fmtD((a.total||0)-a.cost)} margin.`:''}</div>
+    <button type="button" onclick="_fdOpenAccModal('${q.id}','invoice')" style="flex-shrink:0;font-size:11px;font-weight:700;color:#047857;background:#fff;border:1px solid #a7f3d0;border-radius:6px;padding:5px 10px;cursor:pointer;white-space:nowrap">✎ Edit what applied</button>
+  </div>`;
+}
+
+function _fdContLaneRowHtml(q){
+  const c=q.contLane||{};
+  return `<div style="margin-top:14px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius);display:flex;align-items:center;gap:10px">
+    <input type="checkbox" id="fd-cl-inv" ${c.on?'checked':''} onchange="_fdSetContLane('${q.id}',this.checked)" style="width:auto;flex-shrink:0">
+    <label for="fd-cl-inv" style="font-size:13px;color:var(--navy);cursor:pointer;flex:1"><b>🔁 Continuous lane</b> <span style="color:var(--gray-500)">— weekly email${c.on&&c.email?' to '+_fdE(c.email):''} to check for new invoices on this lane</span></label>
+  </div>`;
+}
+async function _fdSetContLane(id,on,email){
+  const q=_fdQ(id); if(!q) return;
+  const u=_fdUser(); const prev=q.contLane||{};
+  const em=(email||prev.email||u.email||'').trim();
+  if(on&&!em){ alert('No email on your login. Add one to turn on the weekly reminder.'); const cb=$('fd-cl-inv'); if(cb) cb.checked=false; return; }
+  q.contLane=on?{on:true,email:em,name:prev.name||u.name||'',since:prev.on?prev.since:new Date().toISOString(),lastReminder:prev.on?(prev.lastReminder||null):null}:{...prev,on:false};
+  try{ await dbSaveQuote(q); }catch(e){ alert('Save failed: '+e.message); return; }
+  try{ localStorage.setItem('shifl_quotes_cache',JSON.stringify(S.quotes)); }catch(e){}
+  try{ logAction('continuous_lane',(on?'On':'Off')+' — '+(q.customer||'')+' '+(q.port||'')+' → '+(q.zip||''),'quote',id); }catch(e){}
+  showToast(on?'🔁 Continuous lane on — weekly reminder to '+em:'Continuous lane off','success',2500);
+}
+
+// ── "Accessorials that applied" modal ────────────────────────────
+function _fdOpenAccModal(id,mode,onDone){
+  const q=_fdQ(id); if(!q){ alert('Load not found.'); return; }
+  window._fdAccDone=onDone||null; window._fdAccId=id;
+  const a=q.appliedAcc||{}; const items=a.items||{}; const qr=q.customerRates||{}; const cr=q.carrierRates||{};
+  const c=q.contLane||{}; const u=_fdUser();
+  const rows=_FD_ACC.map(x=>{
+    const v=items[x.key]||{}; const on=!!v.enabled; const quoted=+qr[x.key]||0;
+    const badge=quoted>0?`<span style="font-size:10px;background:var(--blue-bg);color:var(--steel);padding:1px 7px;border-radius:99px;margin-left:6px;font-weight:600">Quoted ${fmtD(quoted)}</span>`:'';
+    let inputs='';
+    if(x.kind==='daily'){
+      inputs=`<div><div class="inv-sm-lbl">Total days</div><input type="number" min="0" id="fd-tot-${x.key}" value="${v.totalDays||''}" oninput="_fdCalc()"></div>
+        <div><div class="inv-sm-lbl">Free days</div><input type="number" min="0" id="fd-free-${x.key}" value="${v.freeDays??3}" oninput="_fdCalc()"></div>
+        <div><div class="inv-sm-lbl">Rate $/day</div><input type="number" min="0" id="fd-rate-${x.key}" value="${v.rate||quoted||50}" oninput="_fdCalc()"></div>`;
+    } else if(x.kind==='hourly'){
+      inputs=`<div><div class="inv-sm-lbl">Total hours</div><input type="number" min="0" step="0.5" id="fd-tot-${x.key}" value="${v.totalHrs||''}" oninput="_fdCalc()"></div>
+        <div><div class="inv-sm-lbl">Free hours</div><input type="number" min="0" step="0.5" id="fd-free-${x.key}" value="${v.freeHrs??2}" oninput="_fdCalc()"></div>
+        <div><div class="inv-sm-lbl">Rate $/hr</div><input type="number" min="0" id="fd-rate-${x.key}" value="${v.rate||quoted||75}" oninput="_fdCalc()"></div>`;
+    } else {
+      inputs=`<div style="grid-column:1/-1"><div class="inv-sm-lbl">Amount $</div><input type="number" min="0" id="fd-amt-${x.key}" value="${v.amount!=null?v.amount:(quoted||'')}" oninput="_fdCalc()"></div>`;
+    }
+    const cq=+cr[x.key]||0; const payee=v.payee!=null?v.payee:(q.carrier||'');
+    const costIn=x.kind==='flat'
+      ?`<div><div class="inv-sm-lbl">Cost to us $</div><input type="number" min="0" id="fd-cost-${x.key}" value="${v.cost!=null?v.cost:(cq||'')}" oninput="_fdCalc()"></div>`
+      :`<div><div class="inv-sm-lbl">Cost $/${x.kind==='daily'?'day':'hr'}</div><input type="number" min="0" id="fd-crate-${x.key}" value="${v.costRate!=null?v.costRate:(cq||'')}" oninput="_fdCalc()"></div>`;
+    inputs+=`${costIn}<div style="grid-column:span 2"><div class="inv-sm-lbl">Billed by (carrier or vendor)</div><input type="text" id="fd-payee-${x.key}" value="${_fdE(payee)}" placeholder="Carrier or vendor"></div>`;
+    return `<div style="padding:9px 0;border-bottom:1px solid var(--gray-100)">
+      <div style="display:flex;align-items:center;gap:10px">
+        <input type="checkbox" id="fd-chk-${x.key}" ${on?'checked':''} onchange="_fdToggle('${x.key}',this.checked)" style="width:auto;flex-shrink:0">
+        <label for="fd-chk-${x.key}" style="flex:1;font-size:13px;font-weight:600;color:var(--navy);cursor:pointer">${x.label}${badge}</label>
+        <span id="fd-amt-out-${x.key}" style="font-size:13px;font-weight:700;color:var(--navy);min-width:70px;text-align:right">—</span>
+      </div>
+      <div id="fd-det-${x.key}" style="display:${on?'grid':'none'};grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px;padding:10px;background:var(--gray-50);border-radius:6px">${inputs}
+        <div id="fd-calc-${x.key}" style="grid-column:1/-1;font-size:11px;color:var(--amber)"></div></div>
+    </div>`;
+  }).join('');
+  const custom=(a.custom||[]).length?a.custom:[];
+  $('modal-root').innerHTML=`<div class="overlay"><div class="modal" style="max-width:600px;max-height:90vh;overflow-y:auto">
+    <style>.inv-sm-lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--gray-400);margin-bottom:4px}#fd-acc-modal input[type=number],#fd-acc-modal input[type=text],#fd-acc-modal input[type=email]{width:100%;padding:5px 7px;font-size:12px}</style>
+    <div id="fd-acc-modal">
+    <div class="modal-title">🧾 Accessorials that applied</div>
+    <div style="background:var(--blue-bg);border-radius:var(--radius);padding:10px 14px;margin-bottom:12px;font-size:12px;color:var(--gray-600)">
+      Quote #${_fdE(q.quoteNum)} · ${_fdE(q.customer||'—')} · ${_fdE(q.port||'—')} → ${_fdE(q.zip||'—')} · ${_fdE(q.carrier||'—')}</div>
+    <div style="font-size:12px;color:var(--gray-500);margin-bottom:6px">Check only what actually happened on this load. Only these go on the invoice. For each one, enter what we bill the customer and what the carrier or vendor bills us.</div>
+    ${rows}
+    <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gray-400);margin:14px 0 6px">Other charges</div>
+    <div id="fd-custom">${custom.map((cc,i)=>_fdCustomRow(i,cc.desc,cc.amount,cc.cost)).join('')}</div>
+    <button type="button" onclick="_fdAddCustom()" style="width:100%;padding:7px;border:1.5px dashed var(--gray-300);background:transparent;border-radius:var(--radius);font-size:12px;color:var(--gray-500);cursor:pointer;margin-top:4px">+ Add a charge (exam, per diem, redelivery…)</button>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:13px;color:var(--navy);cursor:pointer"><input type="checkbox" id="fd-none" ${a.none?'checked':''} onchange="_fdCalc()" style="width:auto"> No accessorials applied on this load</label>
+    <div style="margin-top:12px;padding:10px 12px;background:var(--gray-50);border-radius:var(--radius);display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
+      <div><div class="inv-sm-lbl">Bill to customer</div><div id="fd-total" style="font-size:15px;font-weight:800;color:var(--navy)">$0.00</div></div>
+      <div><div class="inv-sm-lbl">Cost to us</div><div id="fd-cost" style="font-size:15px;font-weight:800;color:var(--navy)">$0.00</div></div>
+      <div><div class="inv-sm-lbl">Margin</div><div id="fd-margin" style="font-size:15px;font-weight:800;color:#047857">$0.00</div></div></div>
+    <div style="margin-top:14px;padding:10px 12px;border:1px solid var(--gray-200);border-radius:var(--radius)">
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--navy);cursor:pointer"><input type="checkbox" id="fd-cl" ${c.on?'checked':''} onchange="$('fd-cl-em-wrap').style.display=this.checked?'':'none'" style="width:auto"> <b>🔁 Continuous lane</b> <span style="color:var(--gray-500)">— email weekly to check for new invoices</span></label>
+      <div id="fd-cl-em-wrap" style="display:${c.on?'':'none'};margin-top:8px"><div class="inv-sm-lbl">Send the weekly email to</div><input type="email" id="fd-cl-em" value="${_fdE(c.email||u.email||'')}" placeholder="you@shifl.com"></div>
+    </div>
+    <div id="fd-err" style="display:none;margin-top:10px;font-size:12px;color:var(--red);font-weight:600"></div>
+    <div class="modal-foot">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn blue" onclick="_fdSaveAcc('${q.id}','${mode}')">${mode==='deliver'?'✓ Save & mark delivered':mode==='invoice'?'Save & open invoice':'Save'}</button>
+    </div></div>
+  </div></div>`;
+  setTimeout(_fdCalc,0);
+}
+function _fdCustomRow(i,desc,amt,cost){
+  return `<div style="display:flex;gap:8px;margin-bottom:6px" data-fd-custom="1"><input type="text" class="fd-c-desc" value="${_fdE(desc||'')}" placeholder="Description" style="flex:1"><input type="number" class="fd-c-amt" min="0" value="${amt||''}" placeholder="Bill $" title="Bill to customer" oninput="_fdCalc()" style="width:85px!important"><input type="number" class="fd-c-cost" min="0" value="${cost||''}" placeholder="Cost $" title="Cost to us" oninput="_fdCalc()" style="width:85px!important"><button type="button" onclick="this.parentNode.remove();_fdCalc()" style="border:none;background:transparent;color:var(--gray-400);cursor:pointer">✕</button></div>`;
+}
+function _fdAddCustom(){ const box=$('fd-custom'); if(!box) return; box.insertAdjacentHTML('beforeend',_fdCustomRow(box.children.length,'','')); }
+function _fdToggle(k,on){ const d=$('fd-det-'+k); if(d) d.style.display=on?'grid':'none'; if(on){ const n=$('fd-none'); if(n) n.checked=false; } _fdCalc(); }
+function _fdRead(){
+  const items={}; let total=0, cost=0; const errs=[];
+  _FD_ACC.forEach(x=>{
+    const on=!!($('fd-chk-'+x.key)||{}).checked;
+    const num=id=>parseFloat(($(id)||{}).value)||0;
+    let e={enabled:on};
+    if(x.kind==='daily'){ e.totalDays=num('fd-tot-'+x.key); e.freeDays=num('fd-free-'+x.key); e.rate=num('fd-rate-'+x.key); const b=Math.max(0,e.totalDays-e.freeDays); e.amount=b*e.rate;
+      const cl=$('fd-calc-'+x.key); if(cl) cl.textContent=e.totalDays<=e.freeDays?`${e.totalDays} days, within ${e.freeDays} free. No charge.`:`${e.totalDays}d − ${e.freeDays}d free = ${b}d × $${e.rate}/day = ${fmtD(e.amount)}`;
+      if(on&&!e.totalDays) errs.push(x.label+': enter the number of days.'); }
+    else if(x.kind==='hourly'){ e.totalHrs=num('fd-tot-'+x.key); e.freeHrs=num('fd-free-'+x.key); e.rate=num('fd-rate-'+x.key); const b=Math.max(0,e.totalHrs-e.freeHrs); e.amount=b*e.rate;
+      const cl=$('fd-calc-'+x.key); if(cl) cl.textContent=e.totalHrs<=e.freeHrs?`${e.totalHrs}h, within ${e.freeHrs}h free. No charge.`:`${e.totalHrs}h − ${e.freeHrs}h free = ${b}h × $${e.rate}/hr = ${fmtD(e.amount)}`;
+      if(on&&!e.totalHrs) errs.push(x.label+': enter the hours.'); }
+    else { e.amount=num('fd-amt-'+x.key); if(on&&!(e.amount>0)) errs.push(x.label+': enter the amount.'); }
+    if(x.kind==='flat') e.cost=num('fd-cost-'+x.key);
+    else { e.costRate=num('fd-crate-'+x.key); const u=x.kind==='daily'?Math.max(0,e.totalDays-e.freeDays):Math.max(0,e.totalHrs-e.freeHrs); e.cost=u*e.costRate; }
+    e.payee=(($('fd-payee-'+x.key)||{}).value||'').trim();
+    if(['genset','triaxle','bobtail'].includes(x.key)) e.carrierRate=e.cost;
+    const out=$('fd-amt-out-'+x.key); if(out) out.textContent=on?fmtD(e.amount||0):'—';
+    if(on){ items[x.key]=e; total+=e.amount||0; cost+=e.cost||0; }
+  });
+  const custom=[];
+  document.querySelectorAll('#fd-custom [data-fd-custom]').forEach(r=>{
+    const d=(r.querySelector('.fd-c-desc')||{}).value?.trim()||''; const amt=parseFloat((r.querySelector('.fd-c-amt')||{}).value)||0;
+    const cst=parseFloat((r.querySelector('.fd-c-cost')||{}).value)||0;
+    if(amt>0||cst>0){ custom.push({desc:d||'Other charge',amount:amt,cost:cst}); total+=amt; cost+=cst; } else if(d) errs.push(d+': enter the amount.');
+  });
+  const none=!!($('fd-none')||{}).checked;
+  return {items,custom,total,cost,none,errs};
+}
+function _fdCalc(){ const r=_fdRead(); const t=$('fd-total'); if(t) t.textContent=fmtD(r.total);
+  const c=$('fd-cost'); if(c) c.textContent=fmtD(r.cost); const m=$('fd-margin'); if(m){ m.textContent=fmtD(r.total-r.cost); m.style.color=r.total-r.cost<0?'var(--red)':'#047857'; } }
+async function _fdSaveAcc(id,mode){
+  const q=_fdQ(id); if(!q) return;
+  window._fdAccId=id;
+  const r=_fdRead(); const err=$('fd-err');
+  const any=Object.keys(r.items).length||r.custom.length;
+  if(!any&&!r.none) r.errs.unshift('Check the accessorials that applied, or check "No accessorials applied on this load".');
+  if(any&&r.none) r.errs.unshift('You checked charges and also "No accessorials applied". Pick one.');
+  if(r.errs.length){ if(err){ err.innerHTML=r.errs.map(_fdE).join('<br>'); err.style.display=''; } return; }
+  const u=_fdUser();
+  q.appliedAcc={confirmedAt:new Date().toISOString(),by:u.name||u.email||'',none:r.none,items:r.items,custom:r.custom,total:r.total,cost:r.cost};
+  const clOn=!!($('fd-cl')||{}).checked; const clEm=(($('fd-cl-em')||{}).value||'').trim();
+  if(clOn&&!clEm){ if(err){ err.textContent='Enter the email for the weekly continuous lane reminder.'; err.style.display=''; } return; }
+  const prev=q.contLane||{};
+  if(clOn) q.contLane={on:true,email:clEm,name:prev.name||u.name||'',since:prev.on?prev.since:new Date().toISOString(),lastReminder:prev.on?(prev.lastReminder||null):null};
+  else if(prev.on) q.contLane={...prev,on:false};
+  try{ await dbSaveQuote(q); }catch(e){ if(err){ err.textContent='Save failed: '+e.message; err.style.display=''; } return; }
+  try{ localStorage.setItem('shifl_quotes_cache',JSON.stringify(S.quotes)); }catch(e){}
+  try{ logAction('accessorials_applied',`Quote #${q.quoteNum} — ${r.none?'none':fmtD(r.total)+' billed, '+fmtD(r.cost)+' cost'}`,'quote',id); }catch(e){}
+  // If an invoice was already started, rebuild its accessorials from what applied
+  try{ const inv=getInvoice(id); if(inv&&q.status!=='Invoiced'&&q.status!=='Paid'){ delete inv.accessorials; delete inv.customCharges; S.invoices[id]=inv; localStorage.setItem('shifl_invoices',JSON.stringify(S.invoices)); } }catch(e){}
+  closeModal();
+  const done=window._fdAccDone; window._fdAccDone=null;
+  if(typeof done==='function') await done();
+  else if(mode==='invoice') openInvoiceBuilder('drayage',id);
+  else showToast('✓ Accessorials saved','success',2000);
+}
+
+// ── Gates: Delivered and invoicing need the applied accessorials ──
+(function(){
+  const _us=updateStatus;
+  updateStatus=async function(id,status){
+    if(status==='Delivered'&&_fdNeedsAcc(id)){
+      const t=$('log-tbody'); if(t&&typeof buildLogRows==='function') t.innerHTML=buildLogRows();
+      _fdOpenAccModal(id,'deliver',()=>_us(id,status)); return;
+    }
+    return _us(id,status);
+  };
+  const _msc=markShipmentClosed;
+  markShipmentClosed=async function(type,id,st){
+    if(type==='drayage'&&st==='Delivered'&&_fdNeedsAcc(id)){ _fdOpenAccModal(id,'deliver',()=>_msc(type,id,st)); return; }
+    return _msc(type,id,st);
+  };
+  const _adv=advanceTMSLoad;
+  advanceTMSLoad=async function(id,ns){
+    if(ns==='Delivered'&&_fdNeedsAcc(id)){ _fdOpenAccModal(id,'deliver',()=>_adv(id,ns)); return; }
+    return _adv(id,ns);
+  };
+  const _mds=markDrayageStatus;
+  markDrayageStatus=async function(id,ns){
+    if(ns==='Delivered'&&_fdNeedsAcc(id)){ _fdOpenAccModal(id,'deliver',()=>_mds(id,ns)); return; }
+    return _mds(id,ns);
+  };
+  const _bus=bulkUpdateStatus;
+  bulkUpdateStatus=async function(status){
+    if(status==='Delivered'){
+      const skip=[..._bulkSelected].filter(id=>_fdNeedsAcc(id));
+      if(skip.length){
+        skip.forEach(id=>_bulkSelected.delete(id));
+        alert(skip.length+' drayage load'+(skip.length>1?'s need':' needs')+' the accessorials that applied before '+(skip.length>1?'they are':'it is')+' marked Delivered. Mark '+(skip.length>1?'those':'it')+' one at a time.');
+        if(!_bulkSelected.size){ try{ renderLog(); }catch(e){} return; }
+      }
+    }
+    return _bus(status);
+  };
+  const _oib=openInvoiceBuilder;
+  openInvoiceBuilder=function(type,id){
+    if(type==='drayage'&&_fdNeedsAcc(id)&&!getInvoice(id)?.invNum){ _fdOpenAccModal(id,'invoice',()=>_oib(type,id)); return; }
+    return _oib(type,id);
+  };
+})();
+
+// ── Weekly continuous lane reminder ──────────────────────────────
+// Runs in the browser of any signed-in user who has the Resend key set,
+// the same way invoice emails go out. Each lane emails at most once a week.
+let _fdClRunning=false;
+async function _fdRunContLaneReminders(){
+  if(_fdClRunning) return;
+  if(!_fdUser().email||!(S.quotes||[]).length||typeof db==='undefined'||!db) return;
+  const key=localStorage.getItem('shifl_resend_key')||''; if(!key) return;
+  const now=Date.now();
+  const due=q=>{ const c=q.contLane; if(!c||!c.on||!c.email) return false; const last=Date.parse(c.lastReminder||c.since||0)||0; return now-last>=_FD_WEEK; };
+  let lanes=S.quotes.filter(due); if(!lanes.length) return;
+  _fdClRunning=true;
+  try{
+    // Re-read from the database so two open browsers don't both send
+    try{ const{data}=await db.from('quotes').select('id,flat_rates').in('id',lanes.map(q=>q.id));
+      (data||[]).forEach(r=>{ const q=_fdQ(r.id); const c=(r.flat_rates||{})._contLane; if(q&&c) q.contLane=c; });
+      lanes=lanes.filter(due); }catch(e){}
+    const byEmail={}; lanes.forEach(q=>{ const em=q.contLane.email.toLowerCase(); (byEmail[em]=byEmail[em]||[]).push(q); });
+    const link=location.origin+location.pathname;
+    for(const em of Object.keys(byEmail)){
+      const list=byEmail[em]; const stamp=new Date().toISOString();
+      const before=list.map(q=>q.contLane.lastReminder||null);
+      list.forEach(q=>{ q.contLane={...q.contLane,lastReminder:stamp}; });
+      for(const q of list){ try{ await dbSaveQuote(q); }catch(e){} }
+      const rows=list.map(q=>{ const inv=getInvoice(q.id)||{};
+        return `<tr><td style="padding:8px 10px;border-bottom:1px solid #e5e7eb"><b>${_fdE(q.customer||'—')}</b><br><span style="color:#6b7280;font-size:12px">${_fdE(q.port||'—')} → ${_fdE(q.zip||'—')}${q.destination?' · '+_fdE(q.destination):''}</span></td>
+          <td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#374151">${inv.invNum?'Last invoice '+_fdE(inv.invNum)+(inv.invDate?' on '+_fdE(inv.invDate):''):'No invoice yet'}</td></tr>`; }).join('');
+      const name=(list[0].contLane.name||'').split(' ')[0];
+      const html=`<!DOCTYPE html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1a2e4a">
+        <div style="background:#1a2e4a;border-radius:10px;padding:16px 22px;margin-bottom:20px;color:#fff;font-size:20px;font-weight:900">SHIFL</div>
+        <p style="font-size:15px">${name?'Hi '+_fdE(name)+',':'Hi,'}</p>
+        <p style="font-size:15px">Weekly check: do you have new invoices to make on your continuous lane${list.length>1?'s':''}? Look for loads delivered since the last invoice and bill them.</p>
+        <table style="width:100%;border-collapse:collapse;margin:16px 0">${rows}</table>
+        <p><a href="${link}" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700">Open the TMS</a></p>
+        <p style="color:#9ca3af;font-size:11px;margin-top:24px">You get this because the lane is marked as a continuous lane. Uncheck "Continuous lane" on the load to stop it.</p>
+      </body></html>`;
+      try{
+        const resp=await fetch('https://api.resend.com/emails',{method:'POST',headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json'},
+          body:JSON.stringify({from:'Shifl Logistics <onboarding@resend.dev>',to:[em],subject:'Weekly check: new invoices on your continuous lane'+(list.length>1?'s':'')+' ('+list.length+')',html})});
+        if(!resp.ok) throw new Error(resp.status+'');
+        try{ logAction('continuous_lane_reminder','Weekly reminder → '+em+' · '+list.length+' lane(s)','quote',''); }catch(e){}
+      }catch(e){
+        console.warn('Continuous lane reminder failed:',e.message);
+        list.forEach((q,i)=>{ q.contLane={...q.contLane,lastReminder:before[i]}; });
+        for(const q of list){ try{ await dbSaveQuote(q); }catch(_){} }
+      }
+    }
+    try{ localStorage.setItem('shifl_quotes_cache',JSON.stringify(S.quotes)); }catch(e){}
+  }finally{ _fdClRunning=false; }
+}
+setTimeout(()=>{ _fdRunContLaneReminders(); setInterval(_fdRunContLaneReminders,30*60*1000); },60*1000);
+
 </script>
