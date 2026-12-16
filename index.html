@@ -30803,3 +30803,27 @@ body.dark #topbar-right .fd-more-menu .btn{color:#e8f0f8!important}
   watch();
 })();
 </script>
+<style id="fd-glass-css">
+/* Frosted glass facelift, 2026-12-16. Light mode only. Delete this block to go back to the plain look. */
+html body:not(.dark){background:radial-gradient(1100px 650px at 0% 0%,rgba(56,189,248,.38),transparent 60%),radial-gradient(900px 600px at 100% 0%,rgba(167,139,250,.36),transparent 60%),radial-gradient(1000px 700px at 75% 100%,rgba(45,212,191,.30),transparent 60%),linear-gradient(135deg,#e7eefb,#f2eefc)!important;background-attachment:fixed!important}
+html body:not(.dark) .main,html body:not(.dark) .page,html body:not(.dark) .app{background:transparent!important}
+html body:not(.dark) .card,html body:not(.dark) .kpi,html body:not(.dark) .modal,html body:not(.dark) .fd-more-menu{background:rgba(255,255,255,.58)!important;-webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%);border:1px solid rgba(255,255,255,.75)!important;box-shadow:0 8px 32px rgba(31,41,99,.10),inset 0 1px 0 rgba(255,255,255,.7)!important}
+html body:not(.dark) .card,html body:not(.dark) .kpi{border-radius:18px!important}
+html body:not(.dark) .kpi{border-left:3px solid var(--steel)!important}
+html body:not(.dark) .kpi.kpi-green{border-left-color:#16a34a!important}html body:not(.dark) .kpi.kpi-amber{border-left-color:#d97706!important}html body:not(.dark) .kpi.kpi-red{border-left-color:#dc2626!important}html body:not(.dark) .kpi.kpi-navy{border-left-color:#0f1f35!important}
+html body:not(.dark) .kpi:hover{box-shadow:0 12px 36px rgba(31,41,99,.16),inset 0 1px 0 rgba(255,255,255,.8)!important;transform:translateY(-1px)}
+html body:not(.dark) .modal{border-radius:20px!important;background:rgba(255,255,255,.80)!important}
+html body:not(.dark) .overlay{background:rgba(15,23,42,.22)!important;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+html body:not(.dark) .topbar{background:rgba(255,255,255,.45)!important;-webkit-backdrop-filter:blur(18px) saturate(170%);backdrop-filter:blur(18px) saturate(170%);border-bottom:1px solid rgba(255,255,255,.7)!important}
+html body:not(.dark) .fd-railwrap>.sidebar{background:linear-gradient(180deg,rgba(12,34,70,.86),rgba(10,26,55,.92))!important;-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);border-right:1px solid rgba(255,255,255,.08)}
+html body:not(.dark) thead th,html body:not(.dark) .tbl-wrap table thead th{background:transparent!important;border-bottom:1px solid rgba(15,27,51,.08)!important}
+html body:not(.dark) .tbl-wrap,html body:not(.dark) table{background:transparent!important}
+html body:not(.dark) tbody tr td{border-top:1px solid rgba(15,27,51,.05);background:transparent}
+html body:not(.dark) tbody tr:hover td{background:rgba(255,255,255,.55)!important}
+html body:not(.dark) .btn{background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.85);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 2px 8px rgba(31,41,99,.06)}
+html body:not(.dark) .btn:hover{background:rgba(255,255,255,.88);border-color:#fff}
+html body:not(.dark) .btn.blue{background:linear-gradient(135deg,#3b82f6,#6366f1)!important;border-color:transparent!important;color:#fff!important;box-shadow:0 6px 18px rgba(79,70,229,.28)}
+html body:not(.dark) .btn.blue:hover{filter:brightness(1.07)}
+html body:not(.dark) input:not([type=checkbox]):not([type=radio]),html body:not(.dark) select,html body:not(.dark) textarea{background:rgba(255,255,255,.7)!important;border:1px solid rgba(15,27,51,.10)!important}
+html body:not(.dark) .page::-webkit-scrollbar-thumb{background:rgba(15,27,51,.18)}
+</style>
