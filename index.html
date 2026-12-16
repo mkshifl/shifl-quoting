@@ -1371,6 +1371,7 @@ function isApplicable(c,ld){
   if(c==='triaxle') return false;  // triaxle handled per-quote
   return true;
 }
+var _FD_PQ=['bobtail','genset','triaxle']; // per-quote charges: print them on sheets when they have an amount
 const DEFAULT_FLAT_RATES={chassis:45,prepull:175,det_port:100,det_cust:100,storage:60,ovw43:200,ovw48:350,bobtail:0,toll:220,genset:0,triaxle:0};
 const DEFAULT_BASE_MARKUP={amount:150,mode:'flat'};
 const US_CFS=[
@@ -4694,7 +4695,7 @@ function buildPrintHTML(customer, carrier, port, zip, destination, ld, date, quo
       if(drop.length) chargesHtml+=`<div style="background:#f0f4f8;border-radius:6px;padding:6px 10px;margin-bottom:8px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:#2d5a7a">Drop Move</div><table><tbody>${drop.map(makeRow).join('')}</tbody></table>`;
     }
   } else {
-    const accessorials=CHARGES.filter(c=>c!=='base'&&isApplicable(c,ld)&&(customerRates?.[c]||0)>0);
+    const accessorials=CHARGES.filter(c=>c!=='base'&&(isApplicable(c,ld)||_FD_PQ.includes(c))&&(customerRates?.[c]||0)>0);
     if(accessorials.length) chargesHtml=`<div class="section-title">The following charges will apply when applicable:</div><table><tbody>${accessorials.map(makeRow).join('')}</tbody></table>`;
   }
   return `<!DOCTYPE html><html><head><title>Shifl Quote${quoteNum?` #${quoteNum}`:''}</title>
@@ -4919,9 +4920,11 @@ function _generatePDF(q, existingDoc){
 
   // ─── Per-shipment charges (bobtail/genset/triaxle) — customer price only ───
   const _pqc=[];
-  if(q.bobtailEnabled&&q.bobtailCustomerRate>0) _pqc.push({label:'Bobtail',amount:q.bobtailCustomerRate});
-  if(q.gensetEnabled&&q.gensetCustomerRate>0) _pqc.push({label:'Genset',amount:q.gensetCustomerRate});
-  if(q.triaxleEnabled&&q.triaxleCustomerRate>0) _pqc.push({label:'Triaxle',amount:q.triaxleCustomerRate});
+  // Saved quotes keep these in customerRates, so fall back to that
+  [['bobtail','Bobtail'],['genset','Genset'],['triaxle','Triaxle']].forEach(function(p){
+    var v=q[p[0]+'Enabled']?(Number(q[p[0]+'CustomerRate'])||0):(Number(q.customerRates&&q.customerRates[p[0]])||0);
+    if(v>0) _pqc.push({label:p[1],amount:v});
+  });
   if(_pqc.length){
     doc.setFont('helvetica','bold');doc.setFontSize(9);doc.setTextColor(107,114,128);
     doc.text('PER-SHIPMENT CHARGES',12,y);y+=7;
@@ -8047,7 +8050,7 @@ async function downloadCarrierRateSheet(q,overrideRate){
 
   let even=true;
   CHARGES.forEach(c=>{
-    if(!isApplicable(c,q.ld)) return;
+    if(!isApplicable(c,q.ld)&&!_FD_PQ.includes(c)) return;
     const cv=carrierRates[c]||0;
     const cuv=q.customerRates?.[c]||0;
     if(!cv&&!cuv) return;
@@ -8153,7 +8156,7 @@ function closeRateModal(){
 function showQuoteModal(id){
   const q=S.quotes.find(q=>q.id===id);if(!q) return;
   const ld=q.ld;const statusColors={Quoted:'a',Booked:'g',Lost:'gr',Cancelled:'gr'};
-  const chargeRows=CHARGES.map(c=>{if(!isApplicable(c,ld)) return '';const cuv=q.customerRates?.[c]||0;const cv=q.carrierRates?.[c]||0;if(!cuv&&!cv) return '';const note=c==='ovw43'?'Over 43,000 lb':c==='ovw48'?'Over 48,000 lb':c==='det_port'?'At port':c==='det_cust'?'At customer':'';return `<tr style="border-bottom:1px solid var(--gray-100)"><td style="padding:8px 12px;color:var(--gray-600)">${LABELS[c]}${note?`<div class="charge-note">${note}</div>`:''}</td><td style="padding:8px 12px;text-align:right;color:var(--gray-400);font-size:12px">${cv>0?fmtD(cv):'—'}</td><td style="padding:8px 12px;text-align:right;font-weight:600;color:var(--steel)">${cuv>0?fmtD(cuv):'—'}</td><td style="padding:8px 12px;text-align:right;font-size:12px;color:var(--green)">${cuv>0&&cv>0?'+'+fmtD(cuv-cv):''}</td></tr>`;}).join('');
+  const chargeRows=CHARGES.map(c=>{if(!isApplicable(c,ld)&&!_FD_PQ.includes(c)) return '';const cuv=q.customerRates?.[c]||0;const cv=q.carrierRates?.[c]||0;if(!cuv&&!cv) return '';const note=c==='ovw43'?'Over 43,000 lb':c==='ovw48'?'Over 48,000 lb':c==='det_port'?'At port':c==='det_cust'?'At customer':'';return `<tr style="border-bottom:1px solid var(--gray-100)"><td style="padding:8px 12px;color:var(--gray-600)">${LABELS[c]}${note?`<div class="charge-note">${note}</div>`:''}</td><td style="padding:8px 12px;text-align:right;color:var(--gray-400);font-size:12px">${cv>0?fmtD(cv):'—'}</td><td style="padding:8px 12px;text-align:right;font-weight:600;color:var(--steel)">${cuv>0?fmtD(cuv):'—'}</td><td style="padding:8px 12px;text-align:right;font-size:12px;color:var(--green)">${cuv>0&&cv>0?'+'+fmtD(cuv-cv):''}</td></tr>`;}).join('');
   const cuTotal=q.customerRates?.total||0;const cvTotal=q.carrierRates?.total||0;const profit=q.profit||0;const margin=q.profitPct||0;
   $('modal-root').innerHTML=`<div class="overlay"><div class="modal" style="width:740px">
     <div style="background:var(--navy);border-radius:10px;padding:16px 20px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between">
