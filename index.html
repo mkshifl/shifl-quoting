@@ -7558,6 +7558,17 @@ function showBulkEdit(){
         — <span style="color:var(--gray-500)">check a field to update it on all matching rates</span>
       </div>
       <div class="g3">${chargeFields}</div>
+      <div class="field" style="margin-top:6px;padding-top:12px;border-top:1px solid var(--gray-200)">
+        <label style="display:flex;align-items:center;gap:8px">
+          <input type="checkbox" id="bulk-chk-active" onchange="document.getElementById('bulk-active').disabled=!this.checked;document.getElementById('bulk-active').style.opacity=this.checked?1:.5">
+          In quotes (On / Off)
+        </label>
+        <select id="bulk-active" disabled style="padding:5px 8px;font-size:13px;opacity:.5;max-width:320px">
+          <option value="on">● On — show when building quotes</option>
+          <option value="off">○ Off — hide from new quotes</option>
+        </select>
+        <div style="font-size:11px;color:var(--gray-400);margin-top:4px">Now: ${matches.filter(r=>r.active).length} on, ${matches.filter(r=>!r.active).length} off</div>
+      </div>
       <div class="modal-foot">
         <button class="btn" onclick="closeModal()">Cancel</button>
         <button class="btn blue" onclick="applyBulkEdit()">Apply to all ${matches.length} rates</button>
@@ -7573,6 +7584,8 @@ async function applyBulkEdit(){
     const chk=$(`bulk-chk-${c}`);const inp=$(`bulk-${c}`);
     if(chk&&chk.checked&&inp) changes[c]=parseFloat(inp.value)||0;
   });
+  const actChk=$('bulk-chk-active'),actSel=$('bulk-active');
+  if(actChk&&actChk.checked&&actSel) changes.active=actSel.value==='on';
   if(!Object.keys(changes).length){alert('Check at least one field to update.');return;}
   if(!confirm(`Apply changes to ${matches.length} rate${matches.length!==1?'s':''}? This cannot be undone.`)) return;
   setSaving(true);
@@ -7581,6 +7594,7 @@ async function applyBulkEdit(){
       Object.assign(r,changes);
       await dbSaveRate(r);
     }
+    if('active' in changes){try{logAction(changes.active?'rate_enabled':'rate_disabled',`Bulk — ${matches.length} rates matching "${S.rSearch}"`,'rate','');}catch(e){}}
     closeModal();
     const t=$('rates-tbody');if(t) t.innerHTML=buildRateRows();
     alert(`✅ Updated ${matches.length} rate${matches.length!==1?'s':''} successfully.`);
