@@ -1096,6 +1096,7 @@ if('caches' in window){
       <div class="acc-sub" id="acc-sub-freight">
         <button class="sub-link" id="fqnav-builder" onclick="goTo('freight','builder')">🏗️ Quote builder</button>
         <button class="sub-link" id="fqnav-log" onclick="goTo('freight','log')">📁 Quote log</button>
+        <button class="sub-link" id="aqnav-log" onclick="goTo('air','log')">✈️ Air quote log</button>
         <button class="sub-link" id="fqnav-carriers" onclick="goTo('freight','carriers')">📋 Carrier rates</button>
         <button class="sub-link" id="fqnav-invoicing" onclick="goTo('freight','invoicing')" style="position:relative">
           🧾 Invoicing
@@ -1110,17 +1111,7 @@ if('caches' in window){
 
       <div class="acc-sep"></div>
 
-      <!-- AIR FREIGHT -->
-      <button class="acc-btn" id="acc-air" onclick="toggleAcc('air')">
-        <span style="display:flex;align-items:center;gap:10px">
-          <span style="font-size:16px">✈️</span>Air freight
-        </span>
-        <span class="acc-icon" id="acc-icon-air">▶</span>
-      </button>
-      <div class="acc-sub" id="acc-sub-air">
-        <button class="sub-link" id="aqnav-builder" onclick="goTo('air','builder')">🏗️ Quote builder</button>
-        <button class="sub-link" id="aqnav-log" onclick="goTo('air','log')">📁 Quote log</button>
-      </div>
+      <!-- AIR FREIGHT: moved under Freight (mode card in the Freight quote builder + Air quote log link) -->
 
       
 
@@ -2559,12 +2550,25 @@ function emailQuote(){
 const FTL_EQUIPMENT=['Dry Van','Reefer','Flatbed','Box Truck'];
 const LCL_EQUIPMENT=['Box Truck','LTL'];
 
-const FREIGHT_ICONS={FTL:'🚛',LTL:'📦',LCL:'🌊'};
+const FREIGHT_ICONS={FTL:'🚛',LTL:'📦',LCL:'🌊',Air:'✈️'};
 const FREIGHT_DESC={
   FTL:'Full Truckload — dedicated truck for your shipment',
   LTL:'Less Than Truckload — share space with other shippers',
   LCL:'Less Container Load — ocean freight consolidation',
+  Air:'Air Freight — airport pickup plus ground delivery',
 };
+// Freight mode cards (FTL / LTL / LCL / Air Freight). Air Freight opens the air quote builder
+// inside the Freight section; its quotes keep saving to the air freight quote log.
+function freightModeCardsHtml(active){
+  return ['FTL','LTL','LCL','Air'].map(m=>{
+    const on=active===m;
+    const click=m==='Air'?"goTo('air','builder')":"if(S.view!=='freight'){goTo('freight','builder');}setFreightMode('"+m+"')";
+    return `<div onclick="${click}" style="flex:1;cursor:pointer;border-radius:var(--radius-lg);padding:20px;text-align:center;border:2px solid ${on?'var(--steel)':'var(--gray-200)'};background:${on?'var(--blue-bg)':'var(--white)'};transition:all .15s;box-shadow:${on?'0 0 0 3px var(--blue-mid)':'var(--shadow-sm)'}">
+      <div style="font-size:32px;margin-bottom:8px">${FREIGHT_ICONS[m]}</div>
+      <div style="font-size:16px;font-weight:700;color:${on?'var(--navy)':'var(--gray-700)'};margin-bottom:4px">${m==='Air'?'Air Freight':m}</div>
+      <div style="font-size:11px;color:var(--gray-400);line-height:1.4">${FREIGHT_DESC[m]}</div>
+    </div>`;}).join('');
+}
 const EQUIP_ICONS={'Dry Van':'🚛','Reefer':'❄️','Flatbed':'🛻','Box Truck':'📦','LTL':'📦'};
 
 function setFreightMode(mode){
@@ -2905,12 +2909,7 @@ function renderFqBuilder(){
   const showForm=fq.mode==='LTL'||(fq.mode==='FTL'&&fq.equipment)||(fq.mode==='LCL'&&fq.equipment);
 
   // Mode selector
-  const modeCards=['FTL','LTL','LCL'].map(m=>`
-    <div onclick="setFreightMode('${m}')" style="flex:1;cursor:pointer;border-radius:var(--radius-lg);padding:20px;text-align:center;border:2px solid ${fq.mode===m?'var(--steel)':'var(--gray-200)'};background:${fq.mode===m?'var(--blue-bg)':'var(--white)'};transition:all .15s;box-shadow:${fq.mode===m?'0 0 0 3px var(--blue-mid)':'var(--shadow-sm)'}">
-      <div style="font-size:32px;margin-bottom:8px">${FREIGHT_ICONS[m]}</div>
-      <div style="font-size:16px;font-weight:700;color:${fq.mode===m?'var(--navy)':'var(--gray-700)'};margin-bottom:4px">${m}</div>
-      <div style="font-size:11px;color:var(--gray-400);line-height:1.4">${FREIGHT_DESC[m]}</div>
-    </div>`).join('');
+  const modeCards=freightModeCardsHtml(fq.mode);
 
   // Equipment selector
   let equipSection='';
@@ -10314,7 +10313,7 @@ function renderAqBuilder(){
     S.fqRates.filter(r=>r.active&&
       (r.pickupZip===airZip||r.pickupZip===airZip.slice(0,3)+'00')&&
       r.deliveryZip===aq.deliveryZip&&
-      (aq.groundMode==='LTL'?r.mode==='LTL'||r.equipment==='Box Truck':(r.equipment==='Box Truck'||r.mode==='FTL'))
+      (aq.groundMode==='FTL'?r.mode==='FTL':aq.groundMode==='LTL'?r.mode==='LTL'||r.equipment==='Box Truck':(r.equipment==='Box Truck'||r.mode==='FTL'))
     ):[];
 
   // Build carrier options for ground leg
@@ -10330,7 +10329,15 @@ function renderAqBuilder(){
     </div>`:'';
 
   $('topbar-right').innerHTML=`<button class="btn blue" onclick="saveAqQuote()">💾 Save quote</button>`;
-  $('page').innerHTML=`<div style="display:grid;grid-template-columns:1fr 380px;gap:16px;align-items:start">
+  $('page').innerHTML=`<div class="card" style="margin-bottom:16px">
+      <div class="sec-head">What type of freight?</div>
+      <div style="display:flex;gap:14px">${freightModeCardsHtml('Air')}</div>
+    </div><div class="card" style="margin-bottom:16px"><div class="sec-head">Select equipment type</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${['FTL','LTL','Box Truck'].map(eq=>{const on=(aq.groundMode||'LTL')===eq;return `<div onclick="S.aq.groundMode='${eq}';S.aq.groundSelId=null;renderAqBuilder()" style="cursor:pointer;border-radius:var(--radius);padding:14px 16px;border:2px solid ${on?'var(--steel)':'var(--gray-200)'};background:${on?'var(--blue-bg)':'var(--white)'};display:flex;align-items:center;gap:10px;transition:all .15s">
+        <span style="font-size:20px">${eq==='FTL'?'🚛':'📦'}</span>
+        <span style="font-weight:${on?'700':'500'};color:${on?'var(--navy)':'var(--gray-700)'}">${eq}</span>
+        ${on?'<span class="badge b" style="margin-left:auto">Selected</span>':''}
+      </div>`;}).join('')}</div></div><div style="display:grid;grid-template-columns:1fr 380px;gap:16px;align-items:start">
   <div>
 
     <!-- Customer -->
@@ -10391,6 +10398,7 @@ function renderAqBuilder(){
             placeholder="e.g. 07728" maxlength="10"></div>
         <div class="field"><label>Ground transit method</label>
           <div class="toggle-group" style="margin-top:4px">
+            <button class="tgl${aq.groundMode==='FTL'?' on':''}" onclick="S.aq.groundMode='FTL';S.aq.groundSelId=null;renderAqBuilder()">FTL</button>
             <button class="tgl${aq.groundMode==='LTL'?' on':''}" onclick="S.aq.groundMode='LTL';S.aq.groundSelId=null;renderAqBuilder()">LTL</button>
             <button class="tgl${aq.groundMode==='Box Truck'?' on':''}" onclick="S.aq.groundMode='Box Truck';S.aq.groundSelId=null;renderAqBuilder()">Box Truck</button>
           </div>
@@ -10597,7 +10605,7 @@ async function delAqQuote(idx){
 const VIEW_TO_ACC={
   quote:'drayage',log:'drayage',rates:'drayage',customers:'drayage',dash:'drayage',requests:'drayage',
   freight:'freight',
-  air:'air',
+  air:'freight',
   transload:'transload',
   tms:null,
   admin:'admin',reports:'admin',activity:'admin',auditlog:'admin',invoicing:null
@@ -10669,8 +10677,8 @@ function updateSubActive(view,subtab){
   else if(view==='active') target='nav-active';
   else if(view==='freight'&&subtab) target='fqnav-'+subtab;
   else if(view==='freight') target='fqnav-builder';
-  else if(view==='air'&&subtab) target='aqnav-'+subtab;
-  else if(view==='air') target='aqnav-builder';
+  else if(view==='air'&&subtab==='log') target='aqnav-log';
+  else if(view==='air') target='fqnav-builder';
   else if(view==='transload'&&subtab) target='tlnav-'+subtab;
   else if(view==='transload') target='tlnav-builder';
   else if(view==='admin') target='nav-admin';
