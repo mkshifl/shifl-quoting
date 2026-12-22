@@ -2828,8 +2828,18 @@ function editFqRate(id){
 function submitEditFqRate(id){
   const r=window._fqRates.find(r=>r.id===id);if(!r) return;
   const carrier=($('fr-carrier')||{}).value?.trim();if(!carrier){alert('Carrier required.');return;}
+  const wasActive=r.active!==false;
   Object.assign(r,buildFqRateObj(id));
+  r.active=wasActive;
   saveFqRates();closeModal();renderFqCarriers();
+}
+function toggleFqRateActive(id){
+  const r=(window._fqRates||[]).find(r=>r.id===id);if(!r) return;
+  r.active=!r.active;
+  saveFqRates();
+  try{logAction(r.active?'rate_enabled':'rate_disabled',`Freight ${r.mode||''} — ${r.carrier||'—'} | ${r.pickupZip||'Any'} → ${r.deliveryZip||'Any'}`,'fq_rate',id);}catch(e){}
+  showToast(r.active?`✅ ${r.carrier} rate enabled — shows in quotes again`:`⛔ ${r.carrier} rate disabled — hidden from new quotes`,'success',2500);
+  renderFqCarriers();
 }
 function deleteFqRate(id){
   if(!confirm('Delete this carrier rate?')) return;
@@ -3818,16 +3828,17 @@ function renderFqCarriers(){
       <td class="bold" style="color:var(--steel)">${fmtD(r.rate)} ${r.mode==='LCL'?'<span style="font-size:11px;color:var(--gray-400);font-weight:400">per pallet</span>':''}</td>
       <td class="muted small">${r.notes||'—'}</td>
       <td class="muted small">${r.date||'—'}</td>
+      <td><button onclick="toggleFqRateActive('${r.id}')" title="${r.active?'Shown when building quotes. Click to disable.':'Disabled: hidden when building quotes. Click to enable.'}" style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:99px;cursor:pointer;font-family:inherit;${r.active?'background:#dcfce7;color:#15803d;border:1px solid #bbf7d0':'background:#fee2e2;color:#b91c1c;border:1px solid #fecaca'}">${r.active?'● On':'○ Off'}</button></td>
       <td style="white-space:nowrap">
         <button class="btn sm ico-btn" onclick="editFqRate('${r.id}')" title="Edit">✏️</button>
         <button class="btn sm ico-btn" onclick="deleteFqRate('${r.id}')" title="Delete" style="margin-left:3px">🗑️</button>
       </td>
     </tr>`).join('')
-  :`<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--gray-400)">No freight carrier rates yet — click + Add rate to get started</td></tr>`;
+  :`<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--gray-400)">No freight carrier rates yet — click + Add rate to get started</td></tr>`;
 
   $('page').innerHTML=`
     <div class="tbl-wrap" style="margin-bottom:20px"><table>
-      <thead><tr><th>Carrier</th><th>Mode</th><th>Lane</th><th>Rate</th><th>Notes</th><th>Added</th><th></th></tr></thead>
+      <thead><tr><th>Carrier</th><th>Mode</th><th>Lane</th><th>Rate</th><th>Notes</th><th>Added</th><th title="Disabled rates don't show when building a quote">In quotes</th><th></th></tr></thead>
       <tbody>${rateRows}</tbody>
     </table></div>
 
@@ -6006,7 +6017,7 @@ function renderTlLog(){
     <td onclick="event.stopPropagation()" style="width:32px;text-align:center">
       <input type="checkbox" ${sel.has(i)?'checked':''} onchange="toggleTlSelect(${i},this.checked)" style="width:auto;cursor:pointer"></td>
     <td class="muted small">${q.date}</td>
-    <td class="bold">${q.customer}</td>
+    <td class="bold" style="white-space:nowrap">${q.customer&&q.customer!=='—'?q.customer:'<span style="color:var(--gray-400);font-style:italic;font-weight:400">Add name</span>'} <button onclick="event.stopPropagation();editTlCustomer(${i})" title="Edit customer name" style="background:none;border:none;cursor:pointer;font-size:11px;color:var(--gray-400);padding:0 2px">✏️</button></td>
     <td onclick="event.stopPropagation()" style="min-width:96px">
       <input type="text" value="${(q.shiflRef||'').replace(/"/g,'&quot;')}"
         onclick="event.stopPropagation()" onchange="saveTlRef(${i},this.value)" placeholder="Add ref #"
@@ -6031,6 +6042,7 @@ function renderTlLog(){
     </td>
     <td onclick="event.stopPropagation()" style="white-space:nowrap">
       <button class="btn sm ico-btn" onclick="showTlQuoteModal(${i})" title="View">📄</button>
+      <button class="btn sm ico-btn" onclick="repeatTlQuote(${i})" title="Repeat quote (copy into a new quote)" style="margin-left:3px">🔁</button>
       <button class="btn sm ico-btn" onclick="deleteTlQuote(${i})" title="Delete" style="margin-left:3px">🗑️</button>
     </td>
   </tr>`).join('');
@@ -6050,6 +6062,51 @@ async function saveTlRef(idx,val){
   q.shiflRef=(val||'').trim();
   try{localStorage.setItem('tl_history',JSON.stringify(window._tlHistory));}catch(e){}
   try{await dbSaveTlQuote(q);}catch(e){}
+}
+// Edit the customer name on a saved transload quote (log row ✏️ or quote window).
+async function editTlCustomer(idx,fromModal){
+  const q=(window._tlHistory||[])[idx];if(!q){showToast('Quote not found','warn');return;}
+  const cur=q.customer&&q.customer!=='—'?q.customer:'';
+  const newName=prompt('Edit customer name:',cur);
+  if(newName===null) return;
+  const name=newName.trim();
+  if(name===cur) return;
+  const match=name?(S.customers||[]).find(c=>(c.company||'').toLowerCase()===name.toLowerCase()||(c.name||'').toLowerCase()===name.toLowerCase()):null;
+  q.customer=name||'—';
+  if(q.rawTl){
+    q.rawTl.customer=name;
+    q.rawTl.customerId=match?match.id:null;
+    q.rawTl.customerEmail=match?(match.email||''):'';
+  }
+  try{localStorage.setItem('tl_history',JSON.stringify(window._tlHistory.slice(0,500)));}catch(e){}
+  try{await dbSaveTlQuote(q);}catch(e){console.log('Supabase tl save error:',e.message);showToast('Saved on this computer only — sync failed','warn',3500);}
+  try{logAction('quote_edited',`Transload — customer: ${cur||'—'} → ${name||'—'}`,'tl_quote',q.id);}catch(e){}
+  showToast('✅ Customer name updated','success',2000);
+  if(fromModal) showTlQuoteModal(idx); else if(S.view==='transload'&&S.tlTab==='log') renderTlLog();
+}
+// Repeat a saved transload quote: copy it into the quote builder as a new quote.
+// The original quote is not changed. Disabled carrier rates are dropped.
+function repeatTlQuote(idx){
+  const q=(window._tlHistory||[])[idx];if(!q){showToast('Quote not found','warn');return;}
+  let base;
+  if(q.rawTl){ base=JSON.parse(JSON.stringify(q.rawTl)); }
+  else {
+    base={customer:q.customer&&q.customer!=='—'?q.customer:'',drayPort:q.drayPort||'',drayZip:q.drayZip||'',drayLd:q.drayLd||'Live',
+      cargoType:q.cargoType||'palletized',chargeMode:q.chargeMode||'byItem',palletCount:q.palletCount||'',
+      tlFlatCarrier:q.tlFlatCarrier||'',tlFlatCustomer:q.tlFlatCustomer||'',
+      outDeliveryZip:q.outDeliveryZip||'',outEquipment:q.outEquipment||'Dry Van',outMode:q.outMode||'FTL',
+      outMultiStop:!!q.outMultiStop,notes:q.notes||''};
+    if(q.tlItems) base.tlItems=JSON.parse(JSON.stringify(q.tlItems));
+    if(q.outMultiStop&&q.outStops) base.outStops=JSON.parse(JSON.stringify(q.outStops));
+  }
+  const tl={...defaultTlState(),...base,step:1,shiflRef:''};
+  let dropped=[];
+  if(tl.selDrayId){const r=S.rates.find(r=>r.id===tl.selDrayId);if(!r||!r.active){tl.selDrayId=null;dropped.push('drayage');}}
+  if(tl.selFtlId){const r=(window._fqRates||[]).find(r=>r.id===tl.selFtlId);if(!r||!r.active){tl.selFtlId=null;dropped.push('outbound');}}
+  S.tl=tl;
+  closeModal();
+  setTlTab('builder');
+  showToast(dropped.length?`Quote copied — pick a new ${dropped.join(' and ')} carrier (old rate is disabled or gone), then save`:'Quote copied into the builder — review and save as a new quote','info',5000);
 }
 async function downloadSelectedTlPDFs(){
   const indices=Array.from(window._tlSelected||[]).sort((a,b)=>a-b);
@@ -6141,6 +6198,8 @@ function showTlQuoteModal(idx){
       </div>
       <div class="modal-foot">
         <button class="btn" onclick="closeModal()">Close</button>
+        <button class="btn" onclick="editTlCustomer(${idx},true)">✏️ Edit customer</button>
+        <button class="btn" onclick="repeatTlQuote(${idx})">🔁 Repeat quote</button>
         <button class="btn" onclick="downloadTlCustomerPDF(${idx},null)">📄 Customer PDF</button>
         <button class="btn green" onclick="downloadTlInternalPDF(${idx})">📋 Rate sheet</button>
       </div>
@@ -7308,11 +7367,11 @@ function buildRateRows(){
     const rid=r.id.replace(/[^a-z0-9]/gi,'_');
     const regBadge=r.region?`<span style="font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;background:#dbeafe;color:#1d4ed8">${r.region}</span>`:'';
     return `<div style="border-bottom:1px solid #f3f4f6">
-      <div onclick="toggleRateRow('${rid}')" style="display:grid;grid-template-columns:30px 28px 1fr 110px 58px 50px 80px 70px 80px 80px;gap:0;padding:10px 12px;align-items:center;cursor:pointer;transition:background .1s" onmouseenter="this.style.background='#f0f6ff'" onmouseleave="this.style.background=''">
+      <div onclick="toggleRateRow('${rid}')" style="${r.active?'':'background:#f9fafb;'}display:grid;grid-template-columns:30px 28px 1fr 110px 58px 50px 80px 70px 80px 78px 80px;gap:0;padding:10px 12px;align-items:center;cursor:pointer;transition:background .1s" onmouseenter="this.style.background='#f0f6ff'" onmouseleave="this.style.background=''">
         <div style="text-align:center;font-size:11px;color:#9ca3af;font-weight:600">${i+1}</div>
         <div>${regBadge}</div>
         <div>
-          <div style="font-size:12px;font-weight:700;color:#1e3a5f">${r.carrier}</div>
+          <div style="font-size:12px;font-weight:700;color:${r.active?'#1e3a5f':'#9ca3af'}">${r.carrier}${r.active?'':' <span style="font-size:9px;font-weight:700;padding:1px 6px;border-radius:99px;background:#fee2e2;color:#b91c1c;vertical-align:middle">Disabled</span>'}</div>
           ${r.destination?`<div style="font-size:10px;color:#9ca3af">${r.destination}</div>`:''}
           ${r.notes?`<div style="font-size:10px;color:#d97706">${r.notes}</div>`:''}
         </div>
@@ -7322,6 +7381,7 @@ function buildRateRows(){
         <div style="text-align:right;font-size:12px;font-weight:600;color:#374151">${r.chassis?'$'+Number(r.chassis).toLocaleString():'<span style="color:#d1d5db">—</span>'}</div>
         <div style="text-align:right;font-size:12px;font-weight:600;color:#374151">${r.prepull?'$'+Number(r.prepull).toLocaleString():'<span style="color:#d1d5db">—</span>'}</div>
         <div style="text-align:right;font-size:13px;font-weight:800;color:#2563eb">$${Number(total||0).toLocaleString()}</div>
+        <div style="text-align:center"><button onclick="event.stopPropagation();toggleActive('${r.id}','${r.active}')" title="${r.active?'Shown when building quotes. Click to disable.':'Disabled: hidden when building quotes. Click to enable.'}" style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:99px;cursor:pointer;font-family:inherit;opacity:1;${r.active?'background:#dcfce7;color:#15803d;border:1px solid #bbf7d0':'background:#fee2e2;color:#b91c1c;border:1px solid #fecaca'}">${r.active?'● On':'○ Off'}</button></div>
         <div id="arr_${rid}" style="text-align:right;font-size:11px;color:#9ca3af">▼ expand</div>
       </div>
       <div id="det_${rid}" style="display:none;padding:10px 14px 14px 70px;background:#fafbfc;border-top:1px solid #f3f4f6">
@@ -7342,7 +7402,7 @@ function buildRateRows(){
           ${r.exportBase?chip('Export base',r.exportBase):''}
         </div>
         <div style="display:flex;align-items:center;gap:6px">
-          <button class="btn sm" onclick="event.stopPropagation();toggleActive('${r.id}','${r.active}')" style="${r.active?'color:#16a34a;border-color:#bbf7d0':'color:#6b7280'}">${r.active?'✅ Active':'○ Inactive'}</button>
+          <button class="btn sm" onclick="event.stopPropagation();toggleActive('${r.id}','${r.active}')" style="${r.active?'color:#16a34a;border-color:#bbf7d0':'color:#6b7280'}">${r.active?'✅ Enabled — click to disable':'⛔ Disabled — click to enable'}</button>
           <button class="btn sm ico-btn" onclick="event.stopPropagation();editRate('${r.id}')" title="Edit">✏️ Edit</button>
           <button class="btn sm ico-btn" onclick="event.stopPropagation();duplicateRate('${r.id}')" title="Duplicate">📋 Duplicate</button>
           <button class="btn sm ico-btn" onclick="event.stopPropagation();deleteRate('${r.id}')" style="color:#dc2626;border-color:#fca5a5" title="Delete">🗑️ Delete</button>
@@ -7433,7 +7493,7 @@ function renderRates(){
     <button class="btn blue" onclick="showAddRate()">+ Add rate</button>`;
   $('page').innerHTML=`
     <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden">
-      <div style="display:grid;grid-template-columns:30px 28px 1fr 110px 58px 50px 80px 70px 80px 80px;gap:0;padding:8px 12px;background:#f8f9fa;border-bottom:1px solid #e5e7eb;align-items:center">
+      <div style="display:grid;grid-template-columns:30px 28px 1fr 110px 58px 50px 80px 70px 80px 78px 80px;gap:0;padding:8px 12px;background:#f8f9fa;border-bottom:1px solid #e5e7eb;align-items:center">
         <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af;text-align:center">#</div>
         <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af">Reg</div>
         <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af">Carrier · Destination</div>
@@ -7443,6 +7503,7 @@ function renderRates(){
         <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af;text-align:right">Chassis</div>
         <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af;text-align:right">Pre-pull</div>
         <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af;text-align:right">Total</div>
+        <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af;text-align:center" title="Disabled rates don't show when building a quote">In quotes</div>
         <div style="font-size:9px;font-weight:700;text-transform:uppercase;color:#9ca3af;text-align:right">▼ Details</div>
       </div>
       <div id="rates-tbody">${buildRateRows()}</div>
@@ -7526,7 +7587,16 @@ async function applyBulkEdit(){
   }catch(e){alert('Error: '+e.message);}finally{setSaving(false);}
 }
 async function toggleActive(id,currentActive){
-  setSaving(true);try{const r=S.rates.find(r=>r.id===id);if(r){r.active=!(currentActive==='true'||currentActive===true);await dbSaveRate(r);}const t=$('rates-tbody');if(t) t.innerHTML=buildRateRows();}catch(e){alert('Error: '+e.message);}finally{setSaving(false);}
+  const r=S.rates.find(r=>r.id===id);if(!r) return;
+  const prev=r.active;
+  setSaving(true);
+  try{
+    r.active=!(currentActive==='true'||currentActive===true);
+    await dbSaveRate(r);
+    try{logAction(r.active?'rate_enabled':'rate_disabled',`${r.carrier||'—'} | ${r.port||'—'} → ${r.zip||'—'}`,'rate',id);}catch(e){}
+    showToast(r.active?`✅ ${r.carrier} rate enabled — shows in quotes again`:`⛔ ${r.carrier} rate disabled — hidden from new quotes`,'success',2500);
+  }catch(e){r.active=prev;alert('Error: '+e.message);}
+  finally{setSaving(false);const t=$('rates-tbody');if(t) t.innerHTML=buildRateRows();}
 }
 async function delRate(id){
   if(!requireCan('delete_rates','Only Admins can delete carrier rates.')) return;
